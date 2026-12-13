@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Ultra Player
+GenericName=Music Player
+Comment=Small, fast music player for Linux
+Exec=ultra-player %U
+TryExec=ultra-player
+Icon=io.github.ultraplayer.UltraPlayer
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+Keywords=music;audio;player;mp3;flac;
+MimeType=audio/mpeg;audio/mp3;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/mp4;audio/x-m4a;audio/aac;audio/x-wav;audio/wav;audio/x-aiff;audio/x-ape;audio/x-musepack;
+StartupNotify=true
+DBusActivatable=false

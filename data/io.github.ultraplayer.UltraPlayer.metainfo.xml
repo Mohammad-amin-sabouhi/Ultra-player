@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ultraplayer.UltraPlayer</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Ultra Player</name>
+  <summary>Small, fast music player</summary>
+  <description>
+    <p>
+      Ultra Player is a native GTK4 music player for Linux. It keeps the
+      interface small, starts quickly and plays MP3, FLAC, WAV, OGG, OPUS and
+      AAC files through GStreamer.
+    </p>
+    <p>
+      The library is stored in SQLite and scans incrementally. Playlists,
+      favorites, history and the play queue persist between sessions.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.ultraplayer.UltraPlayer.desktop</launchable>
+  <provides>
+    <binary>ultra-player</binary>
+  </provides>
+  <releases>
+    <release version="1.0.0" date="2026-12-12"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
