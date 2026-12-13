@@ -37,8 +37,11 @@ fn main() {
         }
     }
 
+    // The id can be overridden, so a test build can run next to an installed
+    // copy without taking over its single-instance name.
+    let app_id = std::env::var("ULTRA_PLAYER_APP_ID").unwrap_or_else(|_| APP_ID.to_string());
     let application = gtk::Application::builder()
-        .application_id(APP_ID)
+        .application_id(app_id)
         // Accept files from the command line and from the file manager.
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();

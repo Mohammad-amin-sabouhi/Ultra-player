@@ -118,6 +118,9 @@ pub struct Player {
     error_streak: Cell<usize>,
     shuffle_history: RefCell<Vec<usize>>,
     duration_ms: Cell<i64>,
+    rate: Cell<f64>,
+    /// Speed the current stream already runs at. A new stream starts at 1.0.
+    applied_rate: Cell<f64>,
 }
 
 impl Player {
@@ -174,6 +177,8 @@ impl Player {
                 error_streak: Cell::new(0),
                 shuffle_history: RefCell::new(Vec::new()),
                 duration_ms: Cell::new(0),
+                rate: Cell::new(1.0),
+                applied_rate: Cell::new(1.0),
             }
         });
         if player.eq_enabled.get() {
@@ -249,6 +254,48 @@ impl Player {
         self.repeat.set(repeat);
     }
 
+    /// Playback speed, 1.0 is normal.
+    pub fn rate(&self) -> f64 {
+        self.rate.get()
+    }
+
+    /// Change the playback speed. The pitch stays the same, because the audio
+    /// sink resamples the stream. The value is kept for the next track too.
+    pub fn set_rate(&self, rate: f64) {
+        let rate = rate.clamp(0.25, 3.0);
+        self.rate.set(rate);
+        if self.state.get() != PlaybackState::Stopped {
+            self.apply_rate();
+        }
+    }
+
+    /// Send one rate change to the pipeline.
+    ///
+    /// The seek runs from the current position with the new rate. playbin3 does
+    /// not keep playing after a rate-only seek on every format, so the flushing
+    /// form is used; the track continues from the same place.
+    fn apply_rate(&self) {
+        let rate = self.rate.get();
+        if (self.applied_rate.get() - rate).abs() < 0.001 {
+            return;
+        }
+        let position = self.position_ms().max(0) as u64;
+        if self
+            .playbin
+            .seek(
+                rate,
+                gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
+                gst::SeekType::Set,
+                gst::ClockTime::from_mseconds(position),
+                gst::SeekType::None,
+                gst::ClockTime::ZERO,
+            )
+            .is_ok()
+        {
+            self.applied_rate.set(rate);
+        }
+    }
+
     pub fn position_ms(&self) -> i64 {
         self.playbin
             .query_position::<gst::ClockTime>()
@@ -300,6 +347,8 @@ impl Player {
             return;
         }
         self.index.set(Some(index));
+        // A freshly opened stream always runs at 1.0x.
+        self.applied_rate.set(1.0);
         self.autoplay.set(autoplay);
         self.pending_seek_ms.set(start_ms.filter(|ms| *ms > 500));
         self.duration_ms.set(0);
@@ -619,6 +668,8 @@ impl Player {
             }
             gst::State::Playing => {
                 self.error_streak.set(0);
+                // A new stream always starts at 1.0x; put the user's speed back.
+                self.apply_rate();
                 self.set_state(PlaybackState::Playing);
             }
             gst::State::Null => {
@@ -678,6 +729,20 @@ fn pseudo_random(modulus: usize) -> usize {
         .map(|d| d.subsec_nanos() as usize)
         .unwrap_or(0);
     (nanos ^ (nanos >> 7)).wrapping_mul(2654435761) % modulus.max(1)
+}
+
+/// Playback speeds offered by the menu, the tray and the shortcuts.
+pub const SPEEDS: [f64; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+/// Short text for a speed, for example `1.25×`.
+pub fn speed_label(rate: f64) -> String {
+    if (rate - 1.0).abs() < 0.001 {
+        "1×".to_string()
+    } else if (rate.fract() * 100.0).round() as i64 % 10 == 0 {
+        format!("{rate:.1}×")
+    } else {
+        format!("{rate:.2}×")
+    }
 }
 
 /// Format milliseconds as `m:ss` or `h:mm:ss`.

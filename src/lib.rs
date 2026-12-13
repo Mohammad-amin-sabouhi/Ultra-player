@@ -11,6 +11,7 @@ pub mod model;
 pub mod mpris;
 pub mod player;
 pub mod style;
+pub mod tray;
 pub mod ui;
 
 /// Application id used for the window, the settings and the MPRIS name.

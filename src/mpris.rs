@@ -85,6 +85,8 @@ pub enum MprisCommand {
     /// Absolute position in microseconds.
     SetPosition(i64),
     SetVolume(f64),
+    /// Playback speed, 1.0 is normal.
+    SetRate(f64),
     SetShuffle(bool),
     /// "None", "Track" or "Playlist".
     SetLoop(String),
@@ -99,6 +101,7 @@ pub struct MprisState {
     pub shuffled: bool,
     pub loop_status: &'static str,
     pub volume: f64,
+    pub rate: f64,
     pub position_us: i64,
     pub title: String,
     pub artist: String,
@@ -116,6 +119,7 @@ impl Default for MprisState {
             shuffled: false,
             loop_status: "None",
             volume: 1.0,
+            rate: 1.0,
             position_us: 0,
             title: String::new(),
             artist: String::new(),
@@ -252,9 +256,9 @@ impl MprisHandle {
                             .to_variant()
                         }
                         "LoopStatus" => snapshot.loop_status.to_variant(),
-                        "Rate" => 1.0f64.to_variant(),
-                        "MinimumRate" => 1.0f64.to_variant(),
-                        "MaximumRate" => 1.0f64.to_variant(),
+                        "Rate" => snapshot.rate.to_variant(),
+                        "MinimumRate" => 0.25f64.to_variant(),
+                        "MaximumRate" => 3.0f64.to_variant(),
                         "Shuffle" => snapshot.shuffled.to_variant(),
                         "Volume" => snapshot.volume.to_variant(),
                         "Position" => snapshot.position_us.to_variant(),
@@ -271,6 +275,9 @@ impl MprisHandle {
                             .map(|volume| MprisCommand::SetVolume(volume.clamp(0.0, 1.0))),
                         "Shuffle" => value.get::<bool>().map(MprisCommand::SetShuffle),
                         "LoopStatus" => value.get::<String>().map(MprisCommand::SetLoop),
+                        "Rate" => value
+                            .get::<f64>()
+                            .map(|rate| MprisCommand::SetRate(rate.clamp(0.25, 3.0))),
                         _ => None,
                     };
                     let Some(command) = changed else {
@@ -279,6 +286,7 @@ impl MprisHandle {
                     if let Some(mut state) = set_state.lock().ok() {
                         match &command {
                             MprisCommand::SetVolume(volume) => state.volume = *volume,
+                            MprisCommand::SetRate(rate) => state.rate = *rate,
                             MprisCommand::SetShuffle(shuffle) => state.shuffled = *shuffle,
                             MprisCommand::SetLoop(mode) => match mode.as_str() {
                                 "Track" => state.loop_status = "Track",
@@ -404,6 +412,21 @@ impl MprisHandle {
         }
     }
 
+    /// Publish the playback speed and emit a change when it moved.
+    pub fn set_rate(&self, rate: f64) {
+        let mut changed = false;
+        if let Ok(mut state) = self.state.lock() {
+            let rate = rate.clamp(0.25, 3.0);
+            if (state.rate - rate).abs() > 0.001 {
+                state.rate = rate;
+                changed = true;
+            }
+        }
+        if changed {
+            self.emit_changed(&["Rate"]);
+        }
+    }
+
     fn emit_changed(&self, fields: &[&str]) {
         let dict = glib::VariantDict::new(None);
         {
@@ -430,6 +453,9 @@ impl MprisHandle {
                     }
                     "Volume" => {
                         dict.insert_value("Volume", &state.volume.to_variant());
+                    }
+                    "Rate" => {
+                        dict.insert_value("Rate", &state.rate.to_variant());
                     }
                     "Metadata" => {
                         dict.insert_value("Metadata", &metadata_variant(&state));

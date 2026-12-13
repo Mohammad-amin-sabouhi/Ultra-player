@@ -291,6 +291,25 @@ impl SongList {
         }
     }
 
+    /// Move the thin progress line under the playing row.
+    pub fn set_progress(&self, fraction: f64) {
+        let Some(id) = self.current_id.get() else {
+            return;
+        };
+        let row = self
+            .rows
+            .borrow()
+            .get(&id)
+            .and_then(|weak| weak.upgrade());
+        let Some(row) = row else { return };
+        if let Some(bar) = row
+            .last_child()
+            .and_then(|child| child.downcast::<gtk::ProgressBar>().ok())
+        {
+            bar.set_fraction(fraction.clamp(0.0, 1.0));
+        }
+    }
+
     /// The song the list is currently playing, if any.
     pub fn set_current(&self, id: Option<i64>) {
         if self.current_id.get() == id {
@@ -331,6 +350,8 @@ fn highlight_row(row: &gtk::Box, playing: bool) {
     }
     let title = row
         .first_child()
+        .and_then(|c| c.downcast::<gtk::Box>().ok())
+        .and_then(|inner| inner.first_child())
         .and_then(|c| c.downcast::<gtk::Stack>().ok())
         .and_then(|cover| cover.next_sibling())
         .and_then(|c| c.downcast::<gtk::Box>().ok())
@@ -341,6 +362,16 @@ fn highlight_row(row: &gtk::Box, playing: bool) {
             title.add_css_class("accent");
         } else {
             title.remove_css_class("accent");
+        }
+    }
+    // The progress line only belongs to the playing row.
+    if let Some(progress) = row
+        .last_child()
+        .and_then(|c| c.downcast::<gtk::ProgressBar>().ok())
+    {
+        progress.set_visible(playing);
+        if !playing {
+            progress.set_fraction(0.0);
         }
     }
 }
@@ -421,9 +452,14 @@ fn setup_row(
     let Some(list_item) = object.downcast_ref::<gtk::ListItem>() else {
         return;
     };
-    let root = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    // One row is a horizontal line of cover, text and duration, with a thin
+    // progress line of its own below. The line shows how far the playing track
+    // has come, and it never squeezes the row above it.
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
     root.add_css_class("song-row");
-    root.set_height_request(46);
+    root.set_height_request(52);
+    let inner = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    inner.add_css_class("song-row-inner");
 
     // Fixed-size cover, cropped to a square, with an icon when there is none.
     let cover = gtk::Stack::builder()
@@ -467,10 +503,19 @@ fn setup_row(
     duration.add_css_class("mono");
     duration.set_valign(gtk::Align::Center);
 
-    root.append(&cover);
-    root.append(&text);
-    root.append(&star);
-    root.append(&duration);
+    let progress = gtk::ProgressBar::new();
+    progress.add_css_class("row-progress");
+    progress.set_show_text(false);
+    progress.set_valign(gtk::Align::End);
+    progress.set_can_target(false);
+    progress.set_visible(false);
+
+    inner.append(&cover);
+    inner.append(&text);
+    inner.append(&star);
+    inner.append(&duration);
+    root.append(&inner);
+    root.append(&progress);
     list_item.set_child(Some(&root));
 
     let gesture = gtk::GestureClick::new();
@@ -517,7 +562,12 @@ fn bind_row(object: &glib::Object, list: &Weak<SongList>) {
     let Some(root) = list_item.child().and_then(|c| c.downcast::<gtk::Box>().ok()) else {
         return;
     };
-    let Some(cover) = root.first_child().and_then(|c| c.downcast::<gtk::Stack>().ok()) else {
+    let Some(cover) = root
+        .first_child()
+        .and_then(|c| c.downcast::<gtk::Box>().ok())
+        .and_then(|inner| inner.first_child())
+        .and_then(|c| c.downcast::<gtk::Stack>().ok())
+    else {
         return;
     };
     let Some(text) = cover

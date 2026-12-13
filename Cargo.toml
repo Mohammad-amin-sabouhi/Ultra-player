@@ -1,6 +1,6 @@
 [package]
 name = "ultra-player"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.85"
 description = "Ultra lightweight native GTK4 music player for Ubuntu"
@@ -26,6 +26,7 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 async-channel = "2.5.0"
+ksni = { version = "0.3.9", features = ["blocking"] }
 
 [profile.release]
 opt-level = "s"

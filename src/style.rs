@@ -68,11 +68,17 @@ headerbar button { color: #eaf4ef; }
 .view-subtitle { color: rgba(233, 244, 239, 0.55); font-size: 12px; }
 .album-cover { background-color: rgba(255, 255, 255, 0.08); border-radius: 10px; }
 .empty-state { color: rgba(233, 244, 239, 0.5); padding: 24px; }
-scale.seek trough { min-height: 4px; background-color: rgba(255, 255, 255, 0.12); }
-scale.seek highlight { background-color: #dfb15b; }
-scale.seek slider { background-color: #f2e4c6; border: none; box-shadow: none; }
-scale.volume trough { min-height: 4px; background-color: rgba(255, 255, 255, 0.12); }
-scale.volume highlight { background-color: #1f9c7d; }
+scale.seek trough { min-height: 3px; border-radius: 2px; background-image: none; background-color: rgba(255, 255, 255, 0.12); }
+scale.seek highlight, scale.seek > trough > highlight { border-color: transparent; border-radius: 2px; background: #dfb15b; }
+scale.seek slider { background-image: none; background-color: #f2e4c6; border: none; box-shadow: none; }
+.speed-button { min-width: 40px; font-size: 11px; font-weight: 600; padding: 2px 6px; color: rgba(233, 244, 239, 0.78); }
+.speed-button:hover { color: #dfb15b; }
+progressbar.row-progress { min-height: 2px; margin: 2px 16px 0 16px; }
+progressbar.row-progress trough { min-height: 2px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.08); }
+progressbar.row-progress progress { min-height: 2px; border-radius: 2px; background-color: #dfb15b; }
+scale.volume trough { min-height: 3px; border-radius: 2px; background-image: none; background-color: rgba(255, 255, 255, 0.12); }
+scale.volume highlight, scale.volume > trough > highlight { border-color: transparent; border-radius: 2px; background: #1f9c7d; }
+scale.volume slider { background-image: none; background-color: #f2e4c6; border: none; box-shadow: none; }
 zoomable, listview, list, columnview, gridview, viewport, stack {
   background: transparent;
 }
@@ -171,11 +177,17 @@ headerbar button { color: #f4f8f5; }
 .view-subtitle { color: rgba(16, 50, 43, 0.6); font-size: 12px; }
 .album-cover { background-color: rgba(11, 83, 69, 0.1); border-radius: 10px; }
 .empty-state { color: rgba(16, 50, 43, 0.5); padding: 24px; }
-scale.seek trough { min-height: 4px; background-color: rgba(11, 83, 69, 0.16); }
-scale.seek highlight { background-color: #0b5345; }
-scale.seek slider { background-color: #12705d; border: none; box-shadow: none; }
-scale.volume trough { min-height: 4px; background-color: rgba(11, 83, 69, 0.16); }
-scale.volume highlight { background-color: #0b5345; }
+scale.seek trough { min-height: 3px; border-radius: 2px; background-image: none; background-color: rgba(11, 83, 69, 0.16); }
+scale.seek highlight, scale.seek > trough > highlight { border-color: transparent; border-radius: 2px; background: #0b5345; }
+scale.seek slider { background-image: none; background-color: #12705d; border: none; box-shadow: none; }
+.speed-button { min-width: 40px; font-size: 11px; font-weight: 600; padding: 2px 6px; color: #0b5345; }
+.speed-button:hover { color: #083f34; }
+progressbar.row-progress { min-height: 2px; margin: 2px 16px 0 16px; }
+progressbar.row-progress trough { min-height: 2px; border-radius: 2px; background-color: rgba(11, 83, 69, 0.12); }
+progressbar.row-progress progress { min-height: 2px; border-radius: 2px; background-color: #0b5345; }
+scale.volume trough { min-height: 3px; border-radius: 2px; background-image: none; background-color: rgba(11, 83, 69, 0.16); }
+scale.volume highlight, scale.volume > trough > highlight { border-color: transparent; border-radius: 2px; background: #0b5345; }
+scale.volume slider { background-image: none; background-color: #12705d; border: none; box-shadow: none; }
 zoomable, listview, list, columnview, gridview, viewport, stack {
   background: transparent;
 }

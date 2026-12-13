@@ -21,6 +21,13 @@
     <binary>ultra-player</binary>
   </provides>
   <releases>
+    <release version="1.1.0" date="2026-12-14">
+      <description>
+        <p>Playback speed from 0.5x to 2x, a top bar icon with a control menu,
+        a thin progress line under the playing song and a two line player bar
+        that keeps the progress bar visible with long titles.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-12"/>
   </releases>
   <content_rating type="oars-1.1"/>

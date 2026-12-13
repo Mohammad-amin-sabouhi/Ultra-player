@@ -23,11 +23,13 @@ use crate::config::{Paths, Settings, StartupBehavior, Theme};
 use crate::db::Database;
 use crate::library::{self, ScanEvent, ScanSummary};
 use crate::model::{sort_songs, RepeatMode, Song, SongPage, SortOrder};use crate::mpris::{MprisCommand, MprisHandle};
-use crate::player::{self, PlaybackState, Player, PlayerEvent};
+use crate::player::{self, PlaybackState, Player, PlayerEvent, SPEEDS};
+use crate::tray::PlayerTray;
 use crate::{style, APP_NAME, APP_VERSION};
 
-use songs::{Loader, SongList, SongListHandlers};
 use effects::Equalizer;
+use ksni::blocking::TrayMethods;
+use songs::{Loader, SongList, SongListHandlers};
 
 /// Pages of the main stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +104,10 @@ pub struct App {
     pub player_events: async_channel::Receiver<PlayerEvent>,
     pub mpris: RefCell<Option<MprisHandle>>,
     pub mpris_tx: async_channel::Sender<MprisCommand>,
+    /// The top bar icon, when the desktop has a tray.
+    pub tray: RefCell<Option<ksni::blocking::Handle<PlayerTray>>>,
+    pub tray_state: RefCell<Option<PlayerTray>>,
+    pub speed_button: gtk::MenuButton,
     pub css: gtk::CssProvider,
     pub search: gtk::SearchEntry,
     pub status: gtk::Label,
@@ -285,6 +291,9 @@ impl App {
                 player_events,
                 mpris: RefCell::new(None),
                 mpris_tx: mpris_tx.clone(),
+                tray: RefCell::new(None),
+                tray_state: RefCell::new(None),
+                speed_button: bar.speed,
                 css,
                 search,
                 status,
@@ -564,8 +573,34 @@ impl App {
             self.window.add_action(&sort);
         }
 
+        {
+            let this = Rc::clone(self);
+            let rate = gio::SimpleAction::new("rate", Some(glib::VariantTy::STRING));
+            rate.connect_activate(move |_, parameter| {
+                let Some(value) = parameter.and_then(|value| value.get::<String>()) else {
+                    return;
+                };
+                if let Ok(rate) = value.parse::<f64>() {
+                    this.set_speed(rate);
+                }
+            });
+            self.window.add_action(&rate);
+        }
+        self.add_action("speed-up", {
+            let this = Rc::clone(self);
+            move || this.nudge_speed(true)
+        });
+        self.add_action("speed-down", {
+            let this = Rc::clone(self);
+            move || this.nudge_speed(false)
+        });
+
         self.app
             .set_accels_for_action("win.play-pause", &["space", "<Control>space"]);
+        self.app
+            .set_accels_for_action("win.speed-up", &["<Control>Up"]);
+        self.app
+            .set_accels_for_action("win.speed-down", &["<Control>Down"]);
         self.app
             .set_accels_for_action("win.next", &["<Control>Right"]);
         self.app
@@ -629,10 +664,13 @@ impl App {
         {
             let this = Rc::clone(self);
             glib::idle_add_local_once(move || {
-                if let Some(mpris) = MprisHandle::start(this.mpris_tx.clone()) {
-                    *this.mpris.borrow_mut() = Some(mpris);
-                    this.publish_mpris();
+                if std::env::var_os("ULTRA_PLAYER_NO_MPRIS").is_none() {
+                    if let Some(mpris) = MprisHandle::start(this.mpris_tx.clone()) {
+                        *this.mpris.borrow_mut() = Some(mpris);
+                        this.publish_mpris();
+                    }
                 }
+                this.start_tray();
             });
         }
     }
@@ -1104,6 +1142,37 @@ impl App {
         self.player.toggle();
     }
 
+    /// Change the playback speed. The player bar, the toast, the top bar icon
+    /// and MPRIS all show the new value.
+    pub fn set_speed(self: &Rc<Self>, rate: f64) {
+        let rate = rate.clamp(0.25, 3.0);
+        self.player.set_rate(rate);
+        let label = player::speed_label(rate);
+        self.speed_button.set_label(&label);
+        self.speed_button
+            .set_tooltip_text(Some(&format!("Playback speed {label}")));
+        self.set_status(&format!("Playback speed {label}"));
+        if let Some(mpris) = self.mpris.borrow().as_ref() {
+            mpris.set_rate(rate);
+        }
+        self.update_tray();
+    }
+
+    /// One step faster or slower in the list of speeds.
+    fn nudge_speed(self: &Rc<Self>, faster: bool) {
+        let current = self.player.rate();
+        let index = SPEEDS
+            .iter()
+            .position(|rate| (rate - current).abs() < 0.01)
+            .unwrap_or(2);
+        let next = if faster {
+            (index + 1).min(SPEEDS.len() - 1)
+        } else {
+            index.saturating_sub(1)
+        };
+        self.set_speed(SPEEDS[next]);
+    }
+
     /// Play `songs` from `index`; the list becomes the queue.
     pub fn play_songs(self: &Rc<Self>, songs: Vec<Song>, index: usize) {
         if songs.is_empty() {
@@ -1331,6 +1400,8 @@ impl App {
                 }
                 self.publish_mpris();
                 self.save_playback_state();
+                self.update_tray();
+                self.update_progress(0, 1);
             }
             PlayerEvent::StateChanged(state) => {
                 let playing = state == PlaybackState::Playing;
@@ -1351,6 +1422,7 @@ impl App {
                     }
                 }
                 self.publish_mpris();
+                self.update_tray();
             }
             PlayerEvent::DurationChanged(duration) => {
                 self.seek_adjustment.set_upper(duration.max(1) as f64);
@@ -1359,6 +1431,7 @@ impl App {
             PlayerEvent::Seeked(position) => {
                 self.seek_adjustment.set_value(position as f64);
                 self.time_now.set_label(&player::format_time(position));
+                self.update_progress(position, self.player.duration_ms());
                 if let Some(mpris) = self.mpris.borrow().as_ref() {
                     mpris.seeked(position * 1000);
                 }
@@ -1403,6 +1476,7 @@ impl App {
                 app.seek_adjustment.set_value(position as f64);
                 app.time_now.set_label(&player::format_time(position));
                 app.time_total.set_label(&player::format_time(duration));
+                app.update_progress(position, duration);
             }
             if tick % 4 == 0 {
                 app.publish_mpris();
@@ -1434,6 +1508,54 @@ impl App {
             .set_tooltip_text(Some(if muted { "Unmute" } else { "Mute" }));
     }
 
+    // ------------------------------------------------------------------ tray
+
+    /// Put the application icon in the top bar, when the desktop has a tray.
+    fn start_tray(self: &Rc<Self>) {
+        if std::env::var_os("ULTRA_PLAYER_NO_TRAY").is_some() {
+            return;
+        }
+        let tray = PlayerTray::new(self.mpris_tx.clone());
+        if let Some(song) = self.player.current() {
+            tray.set_track(&song.display_title(), &song.display_artist());
+        }
+        tray.set_playing(self.player.state() == PlaybackState::Playing);
+        tray.set_rate(self.player.rate());
+        match tray.clone().spawn() {
+            Ok(handle) => {
+                *self.tray.borrow_mut() = Some(handle);
+                *self.tray_state.borrow_mut() = Some(tray);
+            }
+            Err(err) => eprintln!("Top bar icon unavailable: {err}"),
+        }
+    }
+
+    /// Copy the current track, state and speed into the shared tray snapshot.
+    /// This is a plain memory write, so the window never waits for D-Bus.
+    fn update_tray(&self) {
+        let tray_ref = self.tray_state.borrow();
+        let Some(tray) = tray_ref.as_ref() else {
+            return;
+        };
+        if let Some(song) = self.player.current() {
+            tray.set_track(&song.display_title(), &song.display_artist());
+        }
+        tray.set_playing(self.player.state() == PlaybackState::Playing);
+        tray.set_rate(self.player.rate());
+    }
+
+    /// Move the thin line under the playing row of every list.
+    fn update_progress(&self, position: i64, duration: i64) {
+        let fraction = if duration > 0 {
+            position as f64 / duration as f64
+        } else {
+            0.0
+        };
+        for list in self.song_lists() {
+            list.set_progress(fraction);
+        }
+    }
+
     // ---------------------------------------------------------------- MPRIS
 
     pub fn publish_mpris(&self) {
@@ -1457,6 +1579,7 @@ impl App {
             position,
         );
         mpris.set_volume(self.player.volume());
+        mpris.set_rate(self.player.rate());
     }
 
     fn handle_mpris_command(self: &Rc<Self>, command: MprisCommand) {
@@ -1502,6 +1625,7 @@ impl App {
                 self.repeat_button.set_tooltip_text(Some(repeat_label(repeat)));
                 self.publish_mpris();
             }
+            MprisCommand::SetRate(rate) => self.set_speed(rate),
             MprisCommand::Raise => self.window.present(),
             MprisCommand::Quit => self.app.quit(),
         }
@@ -1990,9 +2114,13 @@ struct PlayerBar {
     repeat: gtk::ToggleButton,
     volume: gtk::Scale,
     volume_button: gtk::Button,
+    speed: gtk::MenuButton,
 }
 
 impl PlayerBar {
+    /// Two lines: the cover and the controls on top, one thin progress line
+    /// below. The old one-line bar gave the progress bar only the space that a
+    /// long title left over, which turned it into a small circle.
     fn build() -> Self {
         // A fixed 52x52 square. The picture crops instead of growing.
         let (cover_frame, cover) = songs::square_cover(52);
@@ -2003,17 +2131,20 @@ impl PlayerBar {
             .label("Nothing playing")
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(30)
             .build();
         title.add_css_class("now-title");
         let artist = gtk::Label::builder()
             .label("")
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(30)
             .build();
         artist.add_css_class("now-artist");
         let info = gtk::Box::new(gtk::Orientation::Vertical, 0);
         info.set_valign(gtk::Align::Center);
-        info.set_size_request(170, -1);
+        info.set_hexpand(true);
+        info.set_size_request(150, -1);
         info.append(&title);
         info.append(&artist);
 
@@ -2027,6 +2158,7 @@ impl PlayerBar {
         let seek = gtk::Scale::new(gtk::Orientation::Horizontal, Some(&adjustment));
         seek.set_draw_value(false);
         seek.set_hexpand(true);
+        seek.set_size_request(140, -1);
         seek.add_css_class("seek");
         seek.set_tooltip_text(Some("Seek"));
 
@@ -2065,6 +2197,19 @@ impl PlayerBar {
         transport.append(&next);
         transport.append(&repeat);
 
+        let speed = speed_button();
+
+        // First line: cover, meter, title, heart, transport and speed.
+        let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        top.set_valign(gtk::Align::Center);
+        top.append(&cover_frame);
+        top.append(&equalizer.widget);
+        top.append(&info);
+        top.append(&favorite);
+        top.append(&transport);
+        top.append(&speed);
+
+        // Second line: the thin progress bar gets the whole width.
         let volume_button = gtk::Button::from_icon_name("audio-volume-high-symbolic");
         volume_button.add_css_class("flat");
         volume_button.set_tooltip_text(Some("Mute"));
@@ -2078,17 +2223,18 @@ impl PlayerBar {
         volume_box.append(&volume_button);
         volume_box.append(&volume);
 
-        let root = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let progress_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        progress_row.add_css_class("seek-row");
+        progress_row.set_valign(gtk::Align::Center);
+        progress_row.append(&time_now);
+        progress_row.append(&seek);
+        progress_row.append(&time_total);
+        progress_row.append(&volume_box);
+
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 4);
         root.add_css_class("player-bar");
-        root.append(&cover_frame);
-        root.append(&equalizer.widget);
-        root.append(&info);
-        root.append(&favorite);
-        root.append(&time_now);
-        root.append(&seek);
-        root.append(&time_total);
-        root.append(&transport);
-        root.append(&volume_box);
+        root.append(&top);
+        root.append(&progress_row);
 
         Self {
             root,
@@ -2108,8 +2254,29 @@ impl PlayerBar {
             repeat,
             volume,
             volume_button,
+            speed,
         }
     }
+}
+
+/// The speed menu of the player bar: a small label such as `1.25×` with the
+/// list of speeds.
+fn speed_button() -> gtk::MenuButton {
+    let menu = gio::Menu::new();
+    for rate in SPEEDS {
+        let item = gio::MenuItem::new(Some(&player::speed_label(rate)), None);
+        item.set_action_and_target_value(Some("win.rate"), Some(&rate.to_string().to_variant()));
+        menu.append_item(&item);
+    }
+    let button = gtk::MenuButton::builder()
+        .label(player::speed_label(1.0))
+        .tooltip_text("Playback speed")
+        .menu_model(&menu)
+        .valign(gtk::Align::Center)
+        .build();
+    button.add_css_class("flat");
+    button.add_css_class("speed-button");
+    button
 }
 
 fn build_sidebar(sidebar: &gtk::ListBox) {

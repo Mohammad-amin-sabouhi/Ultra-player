@@ -34,6 +34,8 @@ fn window_views_and_settings_build() {
         return;
     }
     std::env::set_var("ULTRA_PLAYER_SKIP_AUTOFOLDER", "1");
+    // No session bus is needed for the window test.
+    std::env::set_var("ULTRA_PLAYER_NO_TRAY", "1");
     let dir = common::TempDir(common::temp_dir("ui"));
     let paths = Paths {
         config_file: dir.0.join("config.json"),
@@ -167,6 +169,28 @@ fn window_views_and_settings_build() {
     )
     .expect("sort action");
     assert_eq!(titles(&app)[0], "Alpha");
+
+    // The speed action must reach the engine and the button label.
+    gtk::prelude::WidgetExt::activate_action(
+        &app.window,
+        "win.rate",
+        Some(&"1.5".to_variant()),
+    )
+    .expect("rate action");
+    assert!(
+        (app.player.rate() - 1.5).abs() < 0.001,
+        "rate must reach the player"
+    );
+    assert_eq!(app.speed_button.label().as_deref(), Some("1.5×"));
+    gtk::prelude::WidgetExt::activate_action(&app.window, "win.speed-down", None)
+        .expect("speed down action");
+    assert!((app.player.rate() - 1.25).abs() < 0.001, "speed step down");
+    gtk::prelude::WidgetExt::activate_action(
+        &app.window,
+        "win.rate",
+        Some(&"1.0".to_variant()),
+    )
+    .expect("rate reset");
 
     for object in gtk::Window::list_toplevels() {
         if let Ok(window) = object.downcast::<gtk::Window>() {

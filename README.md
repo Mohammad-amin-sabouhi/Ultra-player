@@ -10,6 +10,14 @@ It has no web view, no JavaScript and no runtime theme engine.
 
 - **Playback:** play, pause, stop, previous, next, seek, volume, mute,
   shuffle, repeat off/all/one, queue, automatic advance.
+- **Speed:** 0.5× to 2× from the speed button in the player bar, from the menu
+  of the top bar icon, or with `Ctrl+Up` and `Ctrl+Down`. The pitch stays the
+  same, the speed is kept for the next track, and MPRIS reports it as `Rate`.
+- **Top bar icon:** while the player runs, an icon sits in the panel. A click
+  opens a small menu with the current track, play/pause, stop, previous, next,
+  the speed, *Show window* and *Quit*. The labels are refreshed each time the
+  menu opens, so they always match the player. The icon is drawn by the
+  application, so it looks right before the package is installed.
 - **Library:** add and remove music folders, recursive scan, incremental
   rescan, MP3/FLAC/WAV/OGG/OPUS/AAC/M4A, tag reading, embedded and sidecar
   artwork, search, sorting, "Recently added". `~/Music` is used on the first
@@ -46,7 +54,11 @@ It has no web view, no JavaScript and no runtime theme engine.
   `#F4F8F5`). Sidebar, player bar, rows and popovers are translucent with a
   thin border and a soft shadow, so panels look like glass.
 - **Playback effect:** four rounded equalizer bars next to the playing cover
-  move while a track plays and rest when it is paused.
+  move while a track plays and rest when it is paused. The playing row carries
+  a thin progress line, so the place in the song is visible in the list too.
+- **Player bar:** two lines. The cover and the controls sit on the first one,
+  the thin progress bar and the volume on the second one. A long title can no
+  longer squeeze the progress bar into a small circle.
 
 Your music files are only read. The player never changes or deletes them.
 
@@ -85,7 +97,7 @@ Debian package (recommended):
 
 ```sh
 ./packaging/build-deb.sh
-sudo apt install ./release/ultra-player_1.0.0_amd64.deb
+sudo apt install ./release/ultra-player_1.1.0_amd64.deb
 ```
 
 The package installs `/usr/bin/ultra-player`, the desktop entry, the icon and
@@ -110,6 +122,8 @@ Keyboard shortcuts:
 | `Space` | Play or pause |
 | `Ctrl+Right` | Next song |
 | `Ctrl+Left` | Previous song |
+| `Ctrl+Up` | Faster: next speed |
+| `Ctrl+Down` | Slower: previous speed |
 | `Ctrl+F` | Search |
 | `Ctrl+R` | Rescan the library |
 | `Ctrl+,` | Settings |
@@ -135,6 +149,7 @@ src/db.rs        SQLite schema, migrations, all queries
 src/library.rs   folder walk, tag reading, incremental scan, artwork cache
 src/player.rs    playbin3 engine, queue, shuffle, repeat, equalizer
 src/mpris.rs     MPRIS interfaces over GDBus
+src/tray.rs      top bar icon and its menu (StatusNotifierItem)
 src/ui/          window, views, song list, settings, dialogs
 ```
 
@@ -184,7 +199,7 @@ paused.
 
 ## Test report
 
-`cargo test` runs 32 tests. All pass.
+`cargo test` runs 34 tests. All pass.
 
 | Suite | Tests | What is covered |
 | --- | --- | --- |
@@ -192,6 +207,7 @@ paused.
 | `tests/library_tests.rs` | 8 | extension filter, URI escaping, WAV duration and size, broken file error, incremental scan (new/changed/deleted), broken file skipped, cancel, one cache name per picture |
 | `tests/config_tests.rs` | 6 | defaults, save/load round trip, missing file, broken file backup, value repair, XDG paths |
 | `tests/player_tests.rs` | 4 | real GStreamer playback through `fakesink`: Playing state, position advance, duration, pause, seek, stop, next/previous, missing file error, equalizer presets |
+| `src/tray.rs` | 2 | the drawn icon has the right size, a transparent corner and an opaque centre |
 | `tests/ui_tests.rs` | 1 | builds the window, switches every view, opens the settings window, adds a folder, a playlist and a song, reloads, runs the real `win.sort` action and checks that the rows change order, opens and closes the status toast (skipped when no display is available) |
 
 Manual checks done on the build machine:
@@ -203,6 +219,14 @@ Manual checks done on the build machine:
   /org/mpris/MediaPlayer2` lists both interfaces; `Play` starts playback and
   `Position` advances; `Metadata` reports the file name, URL, length and an
   object-path track id.
+- Speed: MPRIS `Rate` was set to 2.0 on a running track. `PlaybackStatus`
+  stayed `Playing` and `Position` moved 3834 ms in 2 s, against 1998 ms in 2 s
+  at 1.0×.
+- Top bar icon: `org.kde.StatusNotifierWatcher` lists the item, its title and
+  tooltip show the current song, and its menu has the track, play/pause, stop,
+  previous, next, the speed submenu, *Show window* and *Quit*. Sending a click
+  to that menu paused and resumed playback, and the speed radio moved to 1.5×.
+  The panel itself was not viewed on screen.
 - The `.deb` was built with `packaging/build-deb.sh`, checked with
   `dpkg-deb --info` and `dpkg-deb --contents`, unpacked into a temporary folder
   and run from there: `--version` prints the version and the window opens.
@@ -213,6 +237,12 @@ Manual checks done on the build machine:
 ## Known limits
 
 - The AppImage script exists but its output is untested.
+- The top bar icon needs a StatusNotifier host: the appindicator extension on
+  GNOME, or the panel of KDE, XFCE or Cinnamon. Without one the player still
+  works and only the icon is missing.
+- The menu labels of the top bar icon are read when the menu opens. A click
+  changes the song at once; the label inside the still open menu catches up on
+  the next open.
 - There is no drag-and-drop of folders.
 - Cover art is cached on disk, not inside the database. The cache is rebuilt
   once when the cache layout changes; the music files are never touched.
